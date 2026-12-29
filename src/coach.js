@@ -57,7 +57,7 @@ function startCoach(clock, main, line) {
       last = el;
     } else if (el) el.classList.add('coach-on'); // 판을 다시 그리면 표시가 지워진다
     hand.hidden = !el;
-    if (el) { const r = el.getBoundingClientRect(), b = main.getBoundingClientRect(); hand.style.left = `${Math.min(b.width - 52, r.left - b.left + r.width * (r.width > 120 ? 0.72 : 0.5))}px`; hand.style.top = `${Math.min(b.height - 60, r.top - b.top + r.height * 0.55)}px`; }
+    if (el) { const r = el.getBoundingClientRect(), b = main.getBoundingClientRect(); hand.style.left = `${Math.min(b.width - 52, r.left - b.left + r.width * (r.width > 120 ? 0.72 : 0.5))}px`; hand.style.top = `${Math.min(b.height - 70, r.top - b.top + r.height * 0.55)}px`; }
     clock.later(tick, 150);
   };
   tick();
