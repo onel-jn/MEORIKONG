@@ -1,0 +1,17 @@
+// 숨은 낱말 긋기(실제 터치)와 번쩍 찾기 노출 시간을 확인한다. 실행: node tools/drag-check.mjs
+import { spawn } from 'node:child_process'; import { mkdtempSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { pathToFileURL, fileURLToPath } from 'node:url';
+const c = spawn(process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe', ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${mkdtempSync(join(tmpdir(), 'mk-'))}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const u = await new Promise((ok) => { let s = ''; c.stderr.on('data', (d) => { s += d; const m = s.match(/ws:\/\/\S+/); if (m) ok(m[0]); }); });
+const p = (await (await fetch(`http://127.0.0.1:${new URL(u).port}/json`)).json()).find((t) => t.type === 'page'), ws = new WebSocket(p.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
+let n = 0; const w = new Map(); ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) w.get(m.id)(m); };
+const cdp = (method, params = {}) => new Promise((ok) => { w.set(++n, ok); ws.send(JSON.stringify({ id: n, method, params })); }), run = async (x) => (await cdp('Runtime.evaluate', { expression: x, returnByValue: true, awaitPromise: true })).result.result.value, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+await cdp('Page.enable'); await cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 740, deviceScaleFactor: 2, mobile: true }); await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__T={speed:1}' }); await cdp('Page.navigate', { url: pathToFileURL(fileURLToPath(new URL('../index.html', import.meta.url))).href }); await sleep(500);
+const click = (s) => run(`document.querySelector('${s}').click()`);
+for (const s of ['[data-t=games]', '[data-k=board]', '[data-k=words]', '[data-k=hard]', '[data-t=start]']) await click(s);
+const pts = await run(`(()=>{const s=__T.now.st;return s.where.map(w=>[w[0],w.at(-1)].map(i=>{const r=document.querySelector('[data-t=cell][data-k="'+i+'"]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}}))})()`);
+for (const [a, b] of pts) { await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [a] }); for (let i = 1; i <= 5; i++) await cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x + (b.x - a.x) * i / 5, y: a.y + (b.y - a.y) * i / 5 }] }); await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
+console.log('긋기로 찾은 낱말', await run('__T.now.st.got.length'), '/', pts.length); await sleep(2000); console.log('결과 화면', await run(`!!document.querySelector('.s-result')`));
+await click('[data-t=home]');
+for (const [mode, want] of [['easy', 1000], ['normal', 500], ['hard', 200]]) { for (const s of ['[data-t=games]', '[data-k=fast]', '[data-k=flash]', `[data-k=${mode}]`, '[data-t=start]']) await click(s); const ms = await run(`new Promise(ok=>{let t=0;const o=new MutationObserver(()=>{const f=document.querySelector('.field');if(f.querySelector('.spot')&&!t)t=performance.now();else if(t&&f.classList.contains('mask')){o.disconnect();ok(Math.round(performance.now()-t))}});o.observe(document.querySelector('.field'),{childList:true,attributes:true});document.querySelector('[data-t=gate]').click()})`); console.log('번쩍 찾기', mode, `목표 ${want}ms, 실제 ${ms}ms`); await click('[data-t=quit]'); await click('[data-t=quit-yes]'); await click('[data-t=back]'); await click('[data-t=back]'); }
+await cdp('Browser.close'); process.exit(0);
