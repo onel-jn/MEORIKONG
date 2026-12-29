@@ -22,7 +22,7 @@ choiceGame({
     const wrongs = CHO_WORDS[topic].filter((x) => chosung(x) !== cs).sort((a, b) => near(b) - near(a));
     return { key: w, ask: '어떤 낱말일까요?', say: mode === 'hard' ? '어떤 낱말일까요?' : `${topic}. ${mode === 'easy' ? CHO_CLUES[w] : '어떤 낱말일까요?'}`,
       body: `${mode !== 'hard' ? `<p class="chip">${topic}</p>` : ''}<p class="cho">${[...cs].map((c) => `<b>${c}</b>`).join('')}</p>${mode === 'easy' ? `<p>${CHO_CLUES[w]}</p>` : ''}`,
-      ...options(w, wrongs, 4), explain: `${[...cs].join(' ')} → ${w}` };
+      ...options(w, wrongs, 4), why: `첫소리가 ${[...cs].join(', ')}인 낱말이에요.`, explain: `${[...cs].join(' ')} → ${w}` };
   },
 }));
 
@@ -37,7 +37,7 @@ choiceGame({
   make() {
     const p = pick(PROVERBS), hole = mode === 'hard' ? `<span class="hole">${[...chosung(p.ans)].join('')}</span>` : '<span class="hole">&emsp;?&emsp;</span>';
     return { key: p.a + p.ans, ask: '빈칸에 들어갈 말은 무엇일까요?', body: `<p class="proverb">${proverbText(p, hole)}</p>`, say: `${p.a}, 무엇무엇, ${p.b}. 빈칸에 들어갈 말은 무엇일까요?`,
-      ...options(p.ans, shuffle(p.wrong), mode === 'easy' ? 2 : 4), gate: mode === 'hard' ? '떠올렸어요, 보기 열기' : null, explain: `${proverbText(p, p.ans)}. ${p.mean}` };
+      ...options(p.ans, shuffle(p.wrong), mode === 'easy' ? 2 : 4), gate: mode === 'hard' ? '떠올렸어요, 보기 열기' : null, why: '속담을 떠올려 보세요.', explain: `${proverbText(p, p.ans)}. ${p.mean}` };
   },
 }));
 
@@ -50,7 +50,7 @@ choiceGame({
   make() {
     const p = pick(LINKS[mode]);
     const ask = { easy: '짝이 되는 말은 무엇일까요?', normal: '가장 잘 어울리는 말은 무엇일까요?', hard: '세 낱말에 모두 어울리는 말은 무엇일까요?' }[mode];
-    return { key: p.q, ask, say: `${p.q.replace(/ · /g, ', ')}. ${ask}`, body: `<p class="words">${p.q.split(' · ').map((x) => `<b>${x}</b>`).join('')}</p>`, ...options(p.ans, shuffle(p.wrong), 4), explain: `${p.q} → ${p.ans}` };
+    return { key: p.q, ask, say: `${p.q.replace(/ · /g, ', ')}. ${ask}`, body: `<p class="words">${p.q.split(' · ').map((x) => `<b>${x}</b>`).join('')}</p>`, ...options(p.ans, shuffle(p.wrong), 4), why: mode === 'hard' ? '세 낱말에 다 어울려요.' : '서로 잘 어울려요.', explain: `${p.q} → ${p.ans}` };
   },
 }));
 
@@ -68,7 +68,7 @@ choiceGame({
     do { word = pick(names); ink = mode === 'easy' ? word : pick(names.filter((x) => x !== word)); } while (word + ink === last);
     last = word + ink;
     const mean = mode === 'hard' && turn++ % 2 === 0, ans = mean ? word : ink;
-    return { key: `${n++}`, ask: mean ? '글자의 뜻은 무엇일까요?' : '글자의 색은 무엇일까요?', body: `<p class="stroop" style="color:${INKS[ink]}">${word}</p>`, ...options(ans, shuffle([word, ink, ...shuffle(names.filter((x) => x !== word && x !== ink)).slice(0, 2 + (mode === 'easy'))]), 4), explain: mode === 'easy' ? '' : `‘${word}’이라는 글자가 ${ink} 색으로 쓰여 있어요.` };
+    return { key: `${n++}`, ask: mean ? '글자의 뜻은 무엇일까요?' : '글자의 색은 무엇일까요?', body: `<p class="stroop" style="color:${INKS[ink]}">${word}</p>`, ...options(ans, shuffle([word, ink, ...shuffle(names.filter((x) => x !== word && x !== ink)).slice(0, 2 + (mode === 'easy'))]), 4), why: mean ? '물음이 ‘뜻’이니 글자를 읽으세요.' : '글자를 읽지 말고 색을 보세요.', explain: mode === 'easy' ? '' : `‘${word}’이라는 글자가 ${ink} 색으로 쓰여 있어요.` };
   } };
 });
 

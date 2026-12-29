@@ -26,8 +26,13 @@ game({
   modes: { easy: '4×4', normal: '6×6', hard: '9×9' },
   rule: (m) => { const N = SUDOKU[m][0]; return [`빈칸에 1부터 ${N}까지 숫자를 채우세요.`, '가로줄, 세로줄, 굵은 선 안에서 같은 숫자가 겹치면 안 돼요.', '칸을 누른 다음 아래 숫자를 누르세요.', '시간제한이 없어요. 막히면 힌트를 누르세요.']; },
   start(ctx) {
-    const [N, bw, bh] = SUDOKU[ctx.mode];
+    const [N, bw, bh] = SUDOKU[ctx.practice ? 'easy' : ctx.mode];
     let st = ctx.saved;
+    if (ctx.practice) { // 세 줄에서 한 칸씩만 비운 작은 판
+      const sol = solveSudoku(Array(16).fill(0), 4, 2, 2, 1).first, given = sol.slice();
+      sample(range(4), 3).forEach((r) => { given[r * 4 + ri(0, 3)] = 0; });
+      st = { given, sol, v: given.slice(), sel: given.findIndex((x) => x) };
+    }
     if (!st) { const p = ctx.fresh(() => makeSudoku(ctx.mode), new Set(), 10); st = { given: p.given, sol: p.sol, v: p.given.slice(), sel: p.given.indexOf(0) }; }
     const total = st.given.filter((x) => !x).length;
     let look = [];
@@ -67,14 +72,14 @@ game({
   modes: { easy: '1부터 10', normal: '1부터 25', hard: '1-가-2-나' },
   rule: (m) => [{ easy: '1부터 10까지 차례대로 누르세요.', normal: '1부터 25까지 차례대로 누르세요.', hard: '1, 가, 2, 나, 3, 다처럼 숫자와 글자를 번갈아 누르세요. 10과 차에서 끝나요.' }[m], '누를 때마다 선이 이어져요.', '시간제한이 없어요. 못 찾겠으면 힌트를 누르세요.'],
   start(ctx) {
-    const seq = ctx.mode === 'easy' ? range(10, 1).map(String) : ctx.mode === 'normal' ? range(25, 1).map(String) : range(10, 1).flatMap((n) => [String(n), GANADA[n - 1]]);
-    const [cols, rows] = ctx.mode === 'easy' ? [3, 4] : ctx.mode === 'normal' ? [5, 5] : [4, 5];
+    const seq = ctx.practice ? (ctx.mode === 'hard' ? ['1', '가', '2', '나', '3', '다'] : range(5, 1).map(String)) : ctx.mode === 'easy' ? range(10, 1).map(String) : ctx.mode === 'normal' ? range(25, 1).map(String) : range(10, 1).flatMap((n) => [String(n), GANADA[n - 1]]);
+    const [cols, rows] = ctx.practice || ctx.mode === 'easy' ? [3, 4] : ctx.mode === 'normal' ? [5, 5] : [4, 5];
     let st = ctx.saved;
     if (!st) st = { at: 0, pos: sample(range(cols * rows), seq.length).map((c) => [((c % cols) + 0.5 + (Math.random() - 0.5) * 0.16) / cols * 100, (Math.floor(c / cols) + 0.5 + (Math.random() - 0.5) * 0.16) / rows * 100]) };
     const b = boardFrame(ctx, { ask: '차례대로 이어 주세요', state: st, total: seq.length, left: () => seq.length - st.at, hint() { nodes[st.at].classList.add('glow'); return `다음은 ${seq[st.at]}. 반짝이는 동그라미예요.`; } });
     const line = h('div', { class: 'lines' });
     const nodes = seq.map((t, i) => h('button', { class: 'node', style: `left:${st.pos[i][0]}%;top:${st.pos[i][1]}%`, 'data-t': 'node', 'data-k': i, onclick: () => hit(i) }, t));
-    b.box.append(h('div', { class: `trail n${seq.length}` }, line, nodes));
+    b.box.append(h('div', { class: `trail n${Math.max(10, seq.length)}` }, line, nodes));
     const paint = () => {
       nodes.forEach((n, i) => { n.classList.toggle('done', i < st.at); if (i < st.at) n.classList.remove('glow'); });
       line.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="${st.pos.slice(0, st.at).map((p) => p.join()).join(' ')}"/></svg>`;
@@ -102,7 +107,7 @@ game({
   modes: { easy: '4조각', normal: '6조각', hard: '9조각, 돌리기' },
   rule: (m) => ['위의 작은 그림과 똑같이 만들어 보세요.', '아래에서 조각을 누른 다음, 놓을 자리를 누르세요.', ...(m === 'hard' ? ['조각이 돌아가 있어요. 조각을 고르고 “돌리기”를 누르면 돌아가요.'] : []), '놓은 조각을 누르면 다시 고를 수 있어요. 시간제한은 없어요.'],
   start(ctx) {
-    const [cols, rows] = { easy: [2, 2], normal: [3, 2], hard: [3, 3] }[ctx.mode], n = cols * rows, spin = ctx.mode === 'hard';
+    const [cols, rows] = ctx.practice ? [2, 2] : { easy: [2, 2], normal: [3, 2], hard: [3, 3] }[ctx.mode], n = cols * rows, spin = ctx.mode === 'hard';
     let st = ctx.saved;
     if (!st) {
       const p = ctx.fresh(() => {
@@ -112,7 +117,7 @@ game({
           if (new Set(want.map(canon)).size === n && want.every((w) => new Set(w).size > 2)) return { key: want.join('|'), want };
         }
       }, new Set(), 10);
-      st = { want: p.want, order: shuffle(range(n)), rot: range(n).map(() => (spin ? ri(0, 3) : 0)), put: Array(n).fill(-1), sel: -1 };
+      st = { want: p.want, order: shuffle(range(n)), rot: range(n).map(() => (spin ? ri(ctx.practice ? 1 : 0, 3) : 0)), put: Array(n).fill(-1), sel: -1 };
     }
     let look = [];
     const good = (s) => st.put[s] >= 0 && turned(st.want[st.put[s]], st.rot[st.put[s]]).join() === st.want[s].join();
@@ -167,8 +172,8 @@ function findWord(grid, N, w) {
   }
   return [...hits.values()];
 }
-function makeWords(mode) {
-  const [N, count] = HIDE[mode], topic = pick(Object.keys(HIDDEN)), pool = HIDDEN[topic].filter((w) => w.length <= Math.min(N, 5));
+function makeWords(mode, [N, count] = HIDE[mode]) {
+  const topic = pick(Object.keys(HIDDEN)), pool = HIDDEN[topic].filter((w) => w.length <= Math.min(N, 5));
   const extra = [...new Set(Object.values(HIDDEN).flat().join(''))];
   for (;;) {
     const words = [];
@@ -196,9 +201,9 @@ game({
   modes: { easy: '5×5, 3개', normal: '6×6, 5개', hard: '8×8, 8개' },
   rule: (m) => ['글자판에 숨은 낱말을 찾으세요.', { easy: '낱말은 가로나 세로로 놓여 있어요.', normal: '가로, 세로, 대각선으로 놓여 있어요.', hard: '가로, 세로, 대각선은 물론 거꾸로도 놓여 있어요.' }[m], '첫 글자를 누르고, 끝 글자를 누르세요. 손가락으로 그어도 돼요.', '시간제한이 없어요. 막히면 힌트를 누르세요.'],
   start(ctx) {
-    const [N, count] = HIDE[ctx.mode];
+    const size = ctx.practice ? [5, 2] : HIDE[ctx.mode], [N, count] = size;
     let st = ctx.saved;
-    if (!st) { const p = ctx.fresh(() => makeWords(ctx.mode), new Set(), 20); st = { topic: p.topic, words: p.words, grid: p.grid, where: p.where, got: [] }; }
+    if (!st) { const p = ctx.fresh(() => makeWords(ctx.mode, size), new Set(), 20); st = { topic: p.topic, words: p.words, grid: p.grid, where: p.where, got: [] }; }
     let from = -1, dragFrom = -1, moved = false;
     const b = boardFrame(ctx, { ask: `주제: ${st.topic}`, state: st, total: count, left: () => count - st.got.length, hint() { const i = range(count).find((k) => !st.got.includes(k)); if (i == null) return null; cells[st.where[i][0]].classList.add('glow'); return `‘${st.words[i]}’의 첫 글자가 반짝여요.`; } });
     const cells = st.grid.map((t, i) => h('button', { 'data-t': 'cell', 'data-k': i }, t));

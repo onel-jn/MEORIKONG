@@ -1,7 +1,8 @@
 /* ── 기본 도구 ───────────────────────────────────────── */
 const $ = (s, r = document) => r.querySelector(s);
 const T = window.__T || null; // 자동 검사에서만 쓰는 연결점. 평소에는 비어 있음
-const peek = (x) => { if (T) T.now = x; };
+let nowState = null; // 지금 문제의 상태와 정답. 연습 안내가 읽는다
+const peek = (x) => { nowState = x; if (T) T.now = x; };
 
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -25,7 +26,7 @@ const won = (n) => n.toLocaleString('ko-KR') + '원';
 const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
 const isHangul = (c) => c >= '가' && c <= '힣';
 const chosung = (s) => [...s].map((c) => (isHangul(c) ? CHO[Math.floor((c.charCodeAt(0) - 0xac00) / 588)] : c)).join('');
-const hasBatchim = (s) => { const c = [...s].filter(isHangul).pop(); return c ? (c.charCodeAt(0) - 0xac00) % 28 !== 0 : false; };
+const hasBatchim = (s) => { const c = [...s].filter((x) => isHangul(x) || /\d/.test(x)).pop(); if (c && !isHangul(c)) return '013678'.includes(c); /* 영 일 삼 육 칠 팔, 십 백 천 */ return c ? (c.charCodeAt(0) - 0xac00) % 28 !== 0 : false; };
 const josa = (s, a, b) => s + (hasBatchim(s) ? a : b); // josa('콩','이','가')
 const ieyo = (s) => josa(s, '이에요', '예요');
 

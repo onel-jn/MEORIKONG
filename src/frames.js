@@ -1,4 +1,5 @@
 /* ── 공통 틀 ─────────────────────────────────────────────
+   ctx.practice면 짧은 연습판. ctx.guide(참/거짓)으로 손가락 안내를 켜고 끈다
    ctx: { mode, clock, stage, foot, say, progress(비율,글), finish(결과), save(상태), saved, fresh } */
 
 /* 정답·오답 안내. 틀려도 같은 색과 같은 말투로 정답을 알려준다 */
@@ -14,11 +15,12 @@ function feedback(ctx, right, title, explain, onNext, nextLabel = '다음') {
 /* 틀 1: 보기 고르기
    make() → { key, ask, body, options:[글], ans:번호, explain, cols, gate, say } */
 function choiceFrame(ctx, cfg) {
-  const { count = 8, keep = 40 } = cfg;
+  const { keep = 40 } = cfg, count = ctx.practice ? 2 : 8;
   const used = new Set();
   let i = 0, correct = 0;
   const next = () => {
     if (i >= count) return ctx.finish({ correct, total: count, rank: correct, text: `${count}문제 중 ${correct}문제` });
+    ctx.guide(i === 0);
     const q = ctx.fresh(() => cfg.make(), used, keep);
     ctx.progress(i / count, `${i + 1} / ${count}`);
     const right = q.options[q.ans];
@@ -52,7 +54,8 @@ function choiceFrame(ctx, cfg) {
 /* 틀 2: 빠른 반응
    make(i) → { html, buttons:[{k,label}], ans:[k…], explain, cols, free, notice }
    개수(count) 또는 시간(seconds)으로 끝난다 */
-function fastFrame(ctx, { count, seconds, ask, make, onHit, setup }) {
+function fastFrame(ctx, { count, seconds, tryCount, ask, make, onHit, setup }) {
+  if (ctx.practice) { count = tryCount; seconds = 0; }
   let i = 0, judged = 0, correct = 0, over = false, rtSum = 0;
   const box = h('div', { class: 'fast-box' }), note = h('p', { class: 'note', role: 'status' }), title = h('h2', {});
   ctx.stage.replaceChildren(h('div', { class: 'q' }, title), box, note);
@@ -71,6 +74,7 @@ function fastFrame(ctx, { count, seconds, ask, make, onHit, setup }) {
   const next = () => {
     if (over) return;
     if (count && i >= count) return end();
+    ctx.guide(i < count - 1);
     const q = make(i);
     if (count) ctx.progress(i / count, `${i + 1} / ${count}`);
     title.textContent = q.ask || ask;
@@ -85,7 +89,7 @@ function fastFrame(ctx, { count, seconds, ask, make, onHit, setup }) {
       if (!left.has(k)) { i++; judged++; rtSum += ctx.clock.now() - t0; note.textContent = q.explain; ctx.say(q.explain); return go(2300); }
       left.delete(k);
       if (onHit) onHit(k, box);
-      if (left.size) { Sound.tap(); peek({ kind: 'fast', ans: [...left] }); return; }
+      if (left.size) { Sound.tap(); peek({ kind: 'fast', ans: [...left], tip: q.tip }); return; }
       i++; judged++; correct++; rtSum += ctx.clock.now() - t0;
       note.textContent = '✓ 맞아요'; Sound.good(); go(seconds ? 650 : 520);
     };
@@ -94,8 +98,8 @@ function fastFrame(ctx, { count, seconds, ask, make, onHit, setup }) {
     if (q.notice) {
       box.innerHTML = `<div class="notice"><b>${q.notice}</b></div>`;
       peek({ kind: 'gate' }); ctx.say(q.notice);
-      ctx.foot.replaceChildren(h('button', { class: 'btn dark wide', 'data-t': 'gate', onclick: () => { t0 = ctx.clock.now(); box.innerHTML = q.html; ctx.foot.replaceChildren(row); peek({ kind: 'fast', ans: q.ans }); } }, '알겠어요'));
-    } else { peek({ kind: 'fast', ans: q.ans }); if (q.say) ctx.say(q.say); }
+      ctx.foot.replaceChildren(h('button', { class: 'btn dark wide', 'data-t': 'gate', onclick: () => { t0 = ctx.clock.now(); box.innerHTML = q.html; ctx.foot.replaceChildren(row); peek({ kind: 'fast', ans: q.ans, tip: q.tip }); } }, '알겠어요'));
+    } else { peek({ kind: 'fast', ans: q.ans, tip: q.tip }); if (q.say) ctx.say(q.say); }
   };
   next();
 }

@@ -1,11 +1,12 @@
 // 모든 게임·모드를 실제 크롬에서 단추를 눌러 끝까지 실행한다.
 // 실행: node tools/check.mjs [가로] [세로] [글자크기 0~2] [판수] [부분] [사진 폴더]
-// 부분: choice fast memory board flow (- 이면 전체). 서로 독립이라 동시에 돌려도 된다
+// 부분: choice fast memory board flow practice (- 이면 전체). 서로 독립이라 동시에 돌려도 된다
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+const talls = [];
 const [W = 360, H = 740, FONT = 0, ROUNDS = 1] = process.argv.slice(2, 6).map(Number), PART = process.argv[6] || '-', SHOTS = process.argv[7];
 const exe = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
 const url = pathToFileURL(fileURLToPath(new URL('../index.html', import.meta.url))).href;
@@ -56,17 +57,20 @@ function driver() { // 브라우저 안에서 실행되는 자동 손가락
     if (id === 'words') { const N = Math.sqrt(st.grid.length); if (st.words.length !== { easy: 3, normal: 5, hard: 8 }[mode]) bad.add('낱말 수'); st.words.forEach((w) => { const s = new Set(); for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) if (a || b) { const t = [...w].map((_, k) => (r + a * k >= 0 && r + a * k < N && c + b * k >= 0 && c + b * k < N ? (r + a * k) * N + c + b * k : -1)); if (t.every((z, k) => z >= 0 && st.grid[z] === w[k])) s.add(t.sort((x, y) => x - y).join()); } if (s.size !== 1) bad.add(`words/${mode} ${w} 자리 ${s.size}곳`); }); }
   }
   window.__drive = (id, mode, miss, stopAt) => new Promise((done) => {
-    const t0 = Date.now(); let steps = 0, last = null, keys = new Set(), seen = new Set(), mem = 0, checked = false;
+    const t0 = Date.now(); let steps = 0, guided = 0, last = null, keys = new Set(), seen = new Set(), mem = 0, checked = false;
     const end = (ok) => { clearInterval(tm); const r = { ok, tall: Math.round(tall), text: q('.score-num')?.textContent, bad: [...bad] }; bad.clear(); tall = 0; done(r); };
     const tm = setInterval(() => {
+      if (q('.s-practice')) { layout(`${id}/${mode}/연습 끝`); if (!guided) bad.add(`${id}/${mode}: 연습 안내가 없음`); return end(true); }
       if (q('.s-result')) { layout(`${id}/${mode}/결과`); return end(true); }
       if (Date.now() - t0 > 60000) { bad.add(`${id}/${mode}: 끝나지 않음 ${JSON.stringify(window.__T.now)?.slice(0, 200)}`); return end(false); }
       const x = window.__T.now; if (!x) return;
       const wrong = Math.random() < miss;
       if (x.kind !== last) { layout(`${id}/${mode}/${x.kind}`); last = x.kind; }
       if (stopAt && steps >= stopAt) return end(true);
+      const c = q('.coach-on'); if (c && !c.disabled) { if (x.kind === 'choice' && +c.dataset.k !== x.ans) bad.add(`${id}/${mode}: 손가락이 오답을 가리킴`); layout(`${id}/${mode}/연습`); guided++; steps++; c.click(); return; }
+      if (q('.coach') && q('.coach p').textContent !== '이번에는 혼자 해 보세요.') return;
       const st = x.st;
-      if (st && !checked) { checked = true; validBoard(id, mode, st); }
+      if (st && !checked && !q('.coach')) { checked = true; validBoard(id, mode, st); }
       if (x.kind === 'gate') { if (press('[data-t=gate]')) steps++; }
       else if (x.kind === 'next') { press('[data-t=next]'); }
       else if (x.kind === 'choice') { if (!seen.has(x)) { seen.add(x); validate(id, mode, x); if (keys.has(x.q.key) && id !== 'stroop') bad.add(`${id}/${mode} 한 판에 같은 문제 ${x.q.key}`); keys.add(x.q.key); layout(`${id}/${mode}/문제`); } press(`[data-t=opt][data-k="${wrong ? (x.ans + 1) % x.q.options.length : x.ans}"]`); steps++; }
@@ -87,7 +91,19 @@ await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__T={speed:
 const open = async () => { await cdp('Page.navigate', { url }); await sleep(500); await run(`(${driver})()`); };
 await open();
 const click = (s) => run(`(()=>{const e=document.querySelector('${s}');if(!e)throw new Error('없음 ${s}');e.click()})()`);
-let fails = [], played = 0; const talls = [];
+let fails = [], played = 0;
+if (PART === 'practice') {
+  await click('[data-t=games]'); const gs = await run(`[...document.querySelectorAll('[data-t=group]')].map(e=>e.dataset.k)`), snap = "JSON.stringify((d=>[Object.values(d.games).map(g=>[g.plays,g.best]),d.recent,d.saves,d.stamps])(JSON.parse(localStorage['meorikong.v1'])))";
+  await run(`document.querySelector('[data-t=back]').click()`); await click('[data-t=settings]'); await click(`[data-t=font][data-k="${FONT}"]`); await click('[data-t=back]'); await click('[data-t=games]');
+  for (const g of gs) { await click(`[data-t=group][data-k=${g}]`); for (const id of await run(`[...document.querySelectorAll('[data-t=game]')].map(e=>e.dataset.k)`)) { await click(`[data-t=game][data-k=${id}]`); for (const mode of ['easy', 'normal', 'hard']) for (let r = 0; r < ROUNDS; r++) {
+    await click(`[data-t=mode][data-k=${mode}]`); const before = await run(snap); await run('window.__T.now=null'); await click('[data-t=practice]');
+    if (SHOTS) { await sleep(id === 'lights' ? 4300 : id === 'flash' ? 700 : 700); await shot(`p-${id}-${mode}`); await click('[data-t=quit]'); continue; }
+    const x = await run(`__drive('${id}','${mode}',0,0)`); fails.push(...x.bad); if (x.ok) played++; if (await run(snap) .then((a) => a.replace(/\[0,\{\}\],?/g, '')) !== before.replace(/\[0,\{\}\],?/g, '')) fails.push(id + ' 연습이 기록을 바꿈'); await click('[data-t=practice-back]');
+  } await click('[data-t=back]'); } await click('[data-t=back]'); }
+  // 하던 판이 있을 때 연습해도 그대로 남아 있어야 한다
+  await click('[data-t=group][data-k=board]'); await click('[data-t=game][data-k=trail]'); await click('[data-t=mode][data-k=easy]'); await run('window.__T.now=null'); await click('[data-t=start]'); await run("__drive('trail','easy',0,3)"); await click('[data-t=quit]'); await click('[data-t=quit-yes]'); await click('[data-t=game][data-k=trail]'); const s0 = await run("JSON.stringify(JSON.parse(localStorage['meorikong.v1']).saves)"); await run('window.__T.now=null'); await click('[data-t=practice]'); await run("__drive('trail','easy',0,0)"); await click('[data-t=practice-start]'); if (!(await run("!!document.querySelector('[data-t=continue]')")) || s0 !== await run("JSON.stringify(JSON.parse(localStorage['meorikong.v1']).saves)")) fails.push('연습이 하던 판을 지움');
+}
+if (PART !== 'practice') { 
 await click('[data-t=settings]'); await click(`[data-t=font][data-k="${FONT}"]`); fails.push(...await run('__layout("설정")')); await shot('01-설정'); await click('[data-t=back]');
 fails.push(...await run('__layout("첫 화면")')); await shot('00-첫화면');
 await click('[data-t=games]'); fails.push(...await run('__layout("전체 게임")')); await sleep(200); await shot('02-전체게임');
@@ -130,6 +146,7 @@ if (!SHOTS && ['-', 'flow'].includes(PART)) { // 오늘의 운동을 끝까지, 
   // 저장이 막힌 환경
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window,'localStorage',{get(){throw new Error('막힘')}})` });
   await open(); await click('[data-t=games]'); await click('[data-t=group][data-k=choice]'); await click('[data-t=game][data-k=math]'); await click('[data-t=start]'); const y = await run(`__drive('math','easy',0,0)`); console.log('저장 막힌 환경', y.ok ? '정상' : '실패'); if (!y.ok) fails.push('저장 막힌 환경');
+}
 }
 fails = [...new Set(fails)];
 console.log(`\n${W}×${H} 글자 ${FONT}: 끝까지 간 판 ${played}`); if (talls.length) console.log('세로로 밀어야 하는 화면:', [...new Set(talls)].join(', '));

@@ -27,6 +27,7 @@ function back() {
   if (dialog) { if (dialog.cancel) dialog.cancel(); return; }
   if (live) return live.askQuit();
   if (here.name === 'group') return go('games');
+  if (here.name === 'practice') return go('intro', here.arg);
   if (here.name === 'intro' && !here.arg.daily) return go('group', GAMES[here.arg.id].group);
   if (here.name !== 'home') go('home');
 }
@@ -82,38 +83,59 @@ function startDaily() {
 const rec = (id) => (Store.d.games[id] = Store.d.games[id] || { mode: 'easy', best: {}, last: {}, plays: 0 });
 const ruleList = (g, mode) => h('ul', { class: 'rules' }, g.rule(mode).map((t) => h('li', {}, t)));
 
-function play({ id, mode, daily, resume }) {
+function play({ id, mode, daily, resume, practice }) {
   const g = GAMES[id], group = GROUPS.find((x) => x.id === g.group), slot = `${id}:${mode}`;
   if (live) live.stop();
   closeDialog();
   const clock = makeClock();
   const saved = resume ? Store.d.saves[slot] : null;
-  if (!resume) delete Store.d.saves[slot];
+  peek(null);
+  if (!resume && !practice) delete Store.d.saves[slot];
   const bar = h('i'), dot = h('b', { html: bean(group.bean) }), label = h('span', { class: 'prog-text' });
   const stage = h('section', { class: `stage g-${id}`, 'aria-label': g.name }), foot = h('footer', { class: 'foot' });
   const pause = () => { clock.pause(); Voice.stop(); };
   const cont = () => clock.resume();
   const askPause = () => { pause(); openDialog({ title: '잠시 쉬는 중이에요', face: 'sleep', cancel: cont, buttons: [{ label: '이어서 하기', kind: 'dark', do: cont, t: 'resume' }] }); };
   const askRule = () => { pause(); openDialog({ title: `${g.name} 규칙`, body: ruleList(g, mode), cancel: cont, buttons: [{ label: '알겠어요', kind: 'dark', do: cont, t: 'resume' }] }); };
-  const quit = () => { if (ctx.onLeave) ctx.onLeave(); if (daily) go('home'); else go('group', g.group); };
-  const askQuit = () => { pause(); openDialog({ title: '그만할까요?', body: h('p', {}, g.group === 'board' ? '지금까지 한 것은 저장해 둘게요. 다음에 이어서 할 수 있어요.' : '지금 하던 판은 기록에 남지 않아요.'), cancel: cont, buttons: [{ label: '계속하기', kind: 'dark', do: cont, t: 'resume' }, { label: '그만하기', do: quit, t: 'quit-yes' }] }); };
+  const toIntro = () => go('intro', { id, daily, mode });
+  const quit = () => { if (practice) return toIntro(); if (ctx.onLeave) ctx.onLeave(); if (daily) go('home'); else go('group', g.group); };
+  const askQuit = () => { if (practice) return quit(); pause(); openDialog({ title: '그만할까요?', body: h('p', {}, g.group === 'board' ? '지금까지 한 것은 저장해 둘게요. 다음에 이어서 할 수 있어요.' : '지금 하던 판은 기록에 남지 않아요.'), cancel: cont, buttons: [{ label: '계속하기', kind: 'dark', do: cont, t: 'resume' }, { label: '그만하기', do: quit, t: 'quit-yes' }] }); };
   const ctx = {
+    practice, guide: (on) => { if (coach) coach.guided = on; },
     mode, group, clock, stage, foot, saved, onLeave: null,
     say: (t) => Voice.say(t),
-    fresh: (make, used, keep) => { const q = fresh(slot, make, used, keep); Store.save(); return q; },
+    fresh: (make, used, keep) => { if (practice) return freshOnce(make, used); const q = fresh(slot, make, used, keep); Store.save(); return q; },
     progress(r, t) { bar.style.width = dot.style.left = `${Math.round(Math.min(1, Math.max(0, r)) * 100)}%`; label.textContent = t; },
-    save(s) { if (s) Store.d.saves[slot] = s; else delete Store.d.saves[slot]; Store.save(); },
-    finish(r) { live.stop(); live = null; result({ id, mode, daily, r }); },
+    save(s) { if (practice) return; if (s) Store.d.saves[slot] = s; else delete Store.d.saves[slot]; Store.save(); },
+    finish(r) { live.stop(); live = null; if (practice) return practiceDone({ id, mode, daily }); result({ id, mode, daily, r }); },
   };
-  show('play', group.bean,
+  let coach = null;
+  const tip = h('p', { role: 'status' });
+  const main = show('play', group.bean,
     h('header', { class: 'play-top' },
       h('button', { class: 'btn light', 'data-t': 'quit', onclick: askQuit }, '그만하기'),
       h('button', { class: 'btn light', 'data-t': 'pause', onclick: askPause }, '일시정지'),
       h('button', { class: 'btn light', 'data-t': 'rule', onclick: askRule }, '규칙 보기')),
-    h('div', { class: 'prog' }, h('div', { class: 'prog-bar' }, bar, dot), label), stage, foot);
+    practice ? h('div', { class: 'coach' }, h('b', {}, '연습'), tip) : h('div', { class: 'prog' }, h('div', { class: 'prog-bar' }, bar, dot), label), stage, foot);
+  if (practice) coach = startCoach(clock, main, tip);
   live = { id, stop: () => { clock.stop(); Voice.stop(); }, askQuit, hide: () => { if (!dialog) askPause(); } };
   here = { name: 'play', arg: { id, mode, daily } };
   g.start(ctx);
+}
+/* 연습 문제는 최근 문제 목록에 남기지 않는다 */
+function freshOnce(make, used = new Set()) { let q; for (let i = 0; i < 60; i++) { q = make(); if (!used.has(q.key)) break; } used.add(q.key); return q; }
+function practiceDone({ id, mode, daily }) {
+  const g = GAMES[id], group = GROUPS.find((x) => x.id === g.group), saved = Store.d.saves[`${id}:${mode}`];
+  here = { name: 'practice', arg: { id, daily } };
+  Sound.done();
+  show('practice', group.bean, h('div', { class: 'result-face', html: bean(group.bean, { mood: 'cheer', felt: true }) }), h('h1', {}, '연습을 마치셨어요!'),
+    h('p', {}, '이제 어떻게 하는지 아시겠지요? 연습은 기록에 남지 않아요.'),
+    h('div', { class: 'stack' },
+      // 하던 판이 있으면 지워지지 않도록 시작 화면에서 고르게 한다
+      h('button', { class: 'btn dark wide big', 'data-t': 'practice-start', onclick: () => (saved ? go('intro', { id, daily, mode }) : play({ id, mode, daily })) }, saved ? '게임 하러 가기' : '시작하기'),
+      h('button', { class: 'btn light wide', 'data-t': 'practice-again', onclick: () => play({ id, mode, daily, practice: true }) }, '한 번 더 연습하기'),
+      h('button', { class: 'btn light wide', 'data-t': 'practice-back', onclick: () => go('intro', { id, daily, mode }) }, '설명 다시 보기')));
+  Voice.say('연습을 마치셨어요. 이제 시작해 볼까요?');
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && live) { live.hide(); if (GAMES[live.id].group === 'board') Store.save(); } });
 
@@ -195,21 +217,26 @@ const SCREENS = {
       h('div', { class: `group-head ${g.bean}` }, h('h1', {}, g.name), h('p', {}, g.line), h('i', { html: bean(g.bean, { felt: true }) })),
       h('div', { class: 'stack' }, gameList().filter((x) => x.group === id).map((x) => h('button', { class: 'row', 'data-t': 'game', 'data-k': x.id, onclick: () => go('intro', { id: x.id }) }, h('strong', {}, x.name), h('span', {}, x.desc)))));
   },
-  intro({ id, daily }) {
+  intro({ id, daily, mode: chosen }) {
     const g = GAMES[id], group = GROUPS.find((x) => x.id === g.group), book = rec(id);
     const fixed = daily && id === 'sudoku'; // 오늘의 운동에서는 4×4
-    let mode = fixed ? 'easy' : book.mode;
+    let mode = fixed ? 'easy' : chosen || book.mode;
     const rules = h('div'), actions = h('div', { class: 'stack' });
     const tabs = h('div', { class: 'modes', role: 'group', 'aria-label': '모드 고르기' }, MODES.map((m) => h('button', { 'data-t': 'mode', 'data-k': m, onclick: () => { mode = m; Sound.tap(); draw(); } }, h('strong', {}, MODE_NAME[m]), h('span', {}, g.modes[m]))));
     const start = (resume) => { if (!fixed) book.mode = mode; Store.save(); play({ id, mode, daily, resume }); };
+    const practise = () => { if (!fixed) book.mode = mode; book.tried = true; Store.save(); play({ id, mode, daily, practice: true }); };
     const draw = () => {
       [...tabs.children].forEach((b, i) => b.setAttribute('aria-pressed', MODES[i] === mode));
       rules.replaceChildren(ruleList(g, mode));
       const saved = Store.d.saves[`${id}:${mode}`];
       actions.replaceChildren(...(saved
-        ? [h('button', { class: 'btn dark wide big', 'data-t': 'continue', onclick: () => start(true) }, '하던 것 이어서 하기'), h('button', { class: 'btn light wide', 'data-t': 'start', onclick: () => start(false) }, '새로 시작하기')]
-        : [h('button', { class: 'btn dark wide big', 'data-t': 'start', onclick: () => start(false) }, '시작하기')]));
+        ? [h('button', { class: 'btn dark wide big', 'data-t': 'continue', onclick: () => start(true) }, '하던 것 이어서 하기'), pair(true, '새로 시작하기')]
+        : [pair(!(book.plays || book.tried), '시작하기')]));
     };
+    // 처음 하는 게임은 연습을, 해 본 게임은 시작을 진하게 보여 준다
+    const pair = (quiet, label) => h('div', { class: 'two' },
+      h('button', { class: `btn ${quiet && label === '시작하기' ? 'dark' : 'light'} big`, 'data-t': 'practice', onclick: practise }, '연습해 보기'),
+      h('button', { class: `btn ${quiet ? 'light' : 'dark'} big`, 'data-t': 'start', onclick: () => start(false) }, label));
     draw();
     show('intro', group.bean, topBack(null, daily ? () => go('home') : null),
       h('div', { class: 'intro-head' }, h('div', { html: bean(group.bean, { felt: true }) }), h('div', {}, daily ? h('p', { class: 'chip' }, `오늘의 운동 ${todayPlan().step + 1}/3`) : null, h('h1', {}, g.name))),
